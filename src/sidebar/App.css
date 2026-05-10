@@ -93,6 +93,26 @@ html, body { margin: 0; padding: 0; height: 100%; }
 
 .point-item { line-height: 1.5; color: var(--text); }
 
+.quotes-list {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+}
+
+.quote-item {
+  line-height: 1.5;
+  color: var(--text-secondary);
+  font-style: italic;
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+}
+
+.section-text { display: flex; flex-direction: column; gap: 6px; }
+.section-para { margin: 0; line-height: 1.6; color: var(--text); }
+
 .hint, .generating { color: var(--text-secondary); font-style: italic; margin: 0; }
 
 .loading {
