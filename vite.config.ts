@@ -16,7 +16,7 @@ export default defineConfig({
   build: {
     outDir: resolve(
       __dirname,
-      '../safari-extension/ArticleDescriber/ArticleDescriber Extension/Resources'
+      '../safari-extension/ArticleDescriber/Shared (Extension)/Resources'
     ),
     emptyOutDir: true,
   },

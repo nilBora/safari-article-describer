@@ -12,14 +12,14 @@ import type {
 
 type Status = 'idle' | 'loading' | 'streaming' | 'done' | 'error'
 
-interface Summary {
-  tldr: string
-  points: string[]
+interface Section {
+  heading: string
+  content: string
 }
 
 export function App() {
   const [status, setStatus] = useState<Status>('idle')
-  const [summary, setSummary] = useState<Summary>({ tldr: '', points: [] })
+  const [sections, setSections] = useState<Section[]>([])
   const [rawText, setRawText] = useState('')
   const [error, setError] = useState('')
   const portRef = useRef<browser.Runtime.Port | null>(null)
@@ -56,7 +56,7 @@ export function App() {
     portRef.current?.disconnect()
     portRef.current = null
     setStatus('loading')
-    setSummary({ tldr: '', points: [] })
+    setSections([])
     setRawText('')
     setError('')
 
@@ -87,17 +87,17 @@ export function App() {
         setStatus('streaming')
         accumulated += msg.delta
         setRawText(accumulated)
-        setSummary(parseSummary(accumulated))
+        setSections(parseSections(accumulated))
       } else if (msg.type === 'DONE') {
-        setStatus('done')
-        setSummary(parseSummary(accumulated))
-        port.disconnect()
         portRef.current = null
+        port.disconnect()
+        setStatus('done')
+        setSections(parseSections(accumulated))
       } else if (msg.type === 'ERROR') {
+        portRef.current = null
+        port.disconnect()
         setError(msg.message)
         setStatus('error')
-        port.disconnect()
-        portRef.current = null
       }
     })
 
@@ -106,13 +106,14 @@ export function App() {
   }
 
   function cancel() {
-    portRef.current?.disconnect()
+    const p = portRef.current
     portRef.current = null
+    p?.disconnect()
     setStatus('idle')
   }
 
   function retry() {
-    setSummary({ tldr: '', points: [] })
+    setSections([])
     setError('')
     setRawText('')
     if (articleRef.current) {
@@ -137,6 +138,11 @@ export function App() {
               {status === 'error' ? 'Retry' : 'Refresh'}
             </button>
           )}
+          <button
+            className="btn-ghost"
+            title="Settings"
+            onClick={() => void browser.runtime.openOptionsPage()}
+          >⚙</button>
         </div>
       </header>
 
@@ -155,30 +161,26 @@ export function App() {
         {status === 'error' && (
           <div className="error-box">
             <p className="error-text">{error}</p>
+            {error.includes('API key') && (
+              <button
+                className="btn-primary"
+                onClick={() => void browser.runtime.openOptionsPage()}
+              >
+                Open Settings
+              </button>
+            )}
           </div>
         )}
 
         {(status === 'streaming' || status === 'done') && (
           <>
-            {summary.tldr && (
-              <section className="section">
-                <h2 className="section-title">TL;DR</h2>
-                <p className="tldr-text">{summary.tldr}</p>
+            {sections.map(({ heading, content }, i) => (
+              <section key={i} className="section">
+                <h2 className="section-title">{heading}</h2>
+                <SectionContent content={content} />
               </section>
-            )}
-
-            {summary.points.length > 0 && (
-              <section className="section">
-                <h2 className="section-title">Key points</h2>
-                <ul className="points-list">
-                  {summary.points.map((point, i) => (
-                    <li key={i} className="point-item">{point}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            {status === 'streaming' && summary.tldr === '' && (
+            ))}
+            {status === 'streaming' && sections.length === 0 && (
               <p className="generating">Generating…</p>
             )}
           </>
@@ -197,16 +199,41 @@ export function App() {
   )
 }
 
-function parseSummary(text: string): Summary {
-  const tldrMatch = text.match(/## TL;DR\n([\s\S]*?)(?=##|$)/)
-  const pointsMatch = text.match(/## Key points\n([\s\S]*)$/)
+function parseSections(text: string): Section[] {
+  return text
+    .split(/\n(?=## )/)
+    .map((part) => {
+      const nl = part.indexOf('\n')
+      if (nl === -1) return null
+      const heading = part.slice(0, nl).replace(/^## /, '').trim()
+      const content = part.slice(nl + 1).trim()
+      return content ? { heading, content } : null
+    })
+    .filter((s): s is Section => s !== null)
+}
 
-  const tldr = tldrMatch?.[1]?.trim() ?? ''
-  const points = (pointsMatch?.[1] ?? '')
-    .split('\n')
-    .filter((l) => l.startsWith('- '))
-    .map((l) => l.slice(2).trim())
-    .filter(Boolean)
+function SectionContent({ content }: { content: string }) {
+  const lines = content.split('\n')
+  const bullets = lines.filter((l) => /^[-•]\s/.test(l))
+  const isBulletList = bullets.length > 0 && bullets.length >= lines.filter(Boolean).length * 0.6
 
-  return { tldr, points }
+  if (isBulletList) {
+    return (
+      <ul className="points-list">
+        {lines
+          .filter((l) => /^[-•]\s/.test(l))
+          .map((l, i) => (
+            <li key={i} className="point-item">{l.replace(/^[-•]\s+/, '')}</li>
+          ))}
+      </ul>
+    )
+  }
+
+  return (
+    <div className="section-text">
+      {lines.filter(Boolean).map((l, i) => (
+        <p key={i} className="section-para">{l}</p>
+      ))}
+    </div>
+  )
 }
