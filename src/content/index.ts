@@ -3,6 +3,20 @@ import browser from 'webextension-polyfill'
 import { extractArticle } from '../lib/extract'
 import type { ContentMessage, FromSidebarMessage, ToSidebarMessage } from '../lib/messaging'
 
+// Guard against double-injection: Safari can re-inject the content script after
+// extension reloads or in other edge cases. Two injections = two iframes on the
+// page overlapping at the same fixed position = two concurrent LLM streams
+// rendering on top of each other. DOM attributes are shared across the isolated
+// content-script worlds, so this marker is visible to every injected instance.
+if (document.documentElement.hasAttribute('data-article-describer-injected')) {
+  // Another instance is already running — silently skip setup.
+} else {
+  document.documentElement.setAttribute('data-article-describer-injected', '1')
+  init()
+}
+
+function init(): void {
+
 let hostEl: HTMLElement | null = null
 let iframeEl: HTMLIFrameElement | null = null
 let sidebarVisible = false
@@ -41,11 +55,15 @@ browser.runtime.onMessage.addListener((rawMsg: unknown) => {
   const msg = rawMsg as ContentMessage
   if (msg.type !== 'TOGGLE_SIDEBAR') return
 
+  const alreadyExisted = !!iframeEl
   const iframe = ensureSidebar()
   sidebarVisible = !sidebarVisible
   hostEl!.style.display = sidebarVisible ? 'block' : 'none'
 
-  if (sidebarVisible) {
+  // On first open (alreadyExisted=false) React will mount and call requestArticle(),
+  // which we answer below. Only send proactively on subsequent shows so we never
+  // send two ARTICLE_DATA messages for the same open.
+  if (sidebarVisible && alreadyExisted) {
     sendArticleToSidebar(iframe)
   }
 })
@@ -55,16 +73,10 @@ function getSidebarOrigin(): string {
 }
 
 function sendArticleToSidebar(iframe: HTMLIFrameElement): void {
+  if (!iframe.contentWindow) return
   const payload = extractArticle()
   const msg: ToSidebarMessage = { type: 'ARTICLE_DATA', payload }
-
-  if (iframe.contentWindow) {
-    iframe.contentWindow.postMessage(msg, getSidebarOrigin())
-  } else {
-    iframe.addEventListener('load', () => {
-      iframe.contentWindow?.postMessage(msg, getSidebarOrigin())
-    }, { once: true })
-  }
+  iframe.contentWindow.postMessage(msg, getSidebarOrigin())
 }
 
 // Listen for REQUEST_ARTICLE from sidebar (in case sidebar needs a refresh)
@@ -76,3 +88,5 @@ window.addEventListener('message', (event: MessageEvent<FromSidebarMessage>) => 
   const msg: ToSidebarMessage = { type: 'ARTICLE_DATA', payload }
   iframeEl.contentWindow.postMessage(msg, getSidebarOrigin())
 })
+
+}  // end init()

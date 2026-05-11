@@ -24,6 +24,8 @@ export function App() {
   const [error, setError] = useState('')
   const portRef = useRef<browser.Runtime.Port | null>(null)
   const articleRef = useRef<ArticlePayload | null>(null)
+  const requestIdRef = useRef(0)
+  const lastArticleRef = useRef<{ key: string; time: number } | null>(null)
 
   const requestArticle = useCallback(() => {
     const msg: FromSidebarMessage = { type: 'REQUEST_ARTICLE' }
@@ -44,6 +46,13 @@ export function App() {
         return
       }
 
+      const key = `${payload.title}::${payload.text.length}::${payload.text.slice(0, 64)}`
+      const last = lastArticleRef.current
+      if (last && last.key === key && Date.now() - last.time < 2000) {
+        return
+      }
+      lastArticleRef.current = { key, time: Date.now() }
+
       articleRef.current = payload
       void startSummarize(payload)
     }
@@ -53,6 +62,8 @@ export function App() {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function startSummarize(article: ArticlePayload) {
+    const myId = ++requestIdRef.current
+
     portRef.current?.disconnect()
     portRef.current = null
     setStatus('loading')
@@ -61,6 +72,8 @@ export function App() {
     setError('')
 
     const settings = await loadSettings()
+    if (myId !== requestIdRef.current) return
+
     const activeKey = settings.provider === 'anthropic' ? settings.anthropicKey : settings.openaiKey
 
     if (!activeKey) {
@@ -75,6 +88,7 @@ export function App() {
     let accumulated = ''
 
     port.onDisconnect.addListener(() => {
+      if (myId !== requestIdRef.current) return
       if (portRef.current === port) {
         portRef.current = null
         setError('Connection lost. Click Retry to try again.')
@@ -83,6 +97,7 @@ export function App() {
     })
 
     port.onMessage.addListener((msg: PortMessage) => {
+      if (myId !== requestIdRef.current || portRef.current !== port) return
       if (msg.type === 'CHUNK') {
         setStatus('streaming')
         accumulated += msg.delta
@@ -106,6 +121,7 @@ export function App() {
   }
 
   function cancel() {
+    requestIdRef.current++
     const p = portRef.current
     portRef.current = null
     p?.disconnect()
